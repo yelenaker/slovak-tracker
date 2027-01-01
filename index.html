@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Словацкий до B2</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#ffffff, #0e1013); --soft: light-dark(#f6f7f9, #1b1f26); --line: light-dark(#e0e3e8, #2b313b);
+  --text: light-dark(#14161a, #e8eaee); --muted: light-dark(#5f6672, #9aa1b0);
+  --accent: light-dark(#1d5bd8, #7ea6ff); --on-accent: light-dark(#ffffff, #0e1013);
+  --ok: light-dark(#15803d, #4ade80); --bad: light-dark(#b93a0a, #fb923c);
+}
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 Inter, "Segoe UI", system-ui, sans-serif; }
+main { max-width: 860px; margin: 0 auto; padding: 32px 16px 80px; }
+h1 { font-size: 34px; line-height: 1.15; letter-spacing: -.025em; margin: 0 0 20px; }
+h2 { font-size: 22px; margin: 36px 0 6px; }
+p { margin: 0; }
+button, .file { font: inherit; color: inherit; cursor: pointer; min-height: 44px; padding: 8px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+button:hover, .file:hover { background: var(--soft); }
+:focus-visible, .file:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.muted { color: var(--muted); font-size: 14px; }
+
+#now { background: var(--accent); color: var(--on-accent); border-radius: 16px; padding: 24px; }
+#now h2 { margin: 4px 0 8px; font-size: 28px; line-height: 1.2; }
+#now button { margin-top: 18px; background: var(--bg); color: var(--text); border: 0; font-weight: 600; }
+
+#stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 16px; margin: 28px 0; }
+#stats b { display: block; font-size: 30px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.bar { display: grid; grid-template-columns: 70px 1fr 60px; gap: 12px; align-items: center; margin: 8px 0; font-size: 15px; }
+.bar i { display: block; height: 10px; border-radius: 5px; background: var(--soft); border: 1px solid var(--line); overflow: hidden; }
+.bar i::before { content: ""; display: block; height: 100%; width: var(--w); background: var(--ok); }
+.bar span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+
+#filters { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 32px; }
+#filters [aria-pressed=true] { background: var(--text); color: var(--bg); border-color: var(--text); }
+.day { display: grid; grid-template-columns: 24px 96px 1fr; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+.day input { width: 22px; height: 22px; margin: 1px 0 0; accent-color: var(--ok); cursor: pointer; }
+.day time { color: var(--muted); font-size: 15px; }
+.day small { display: block; color: var(--muted); font-size: 14px; }
+.day.done strong { color: var(--ok); }
+.day.missed time, .day.missed em { color: var(--bad); }
+.day em { font-style: normal; font-size: 14px; }
+.day.today { background: var(--soft); box-shadow: 0 0 0 8px var(--soft); border-radius: 2px; }
+footer { margin-top: 40px; }
+footer div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.file { display: inline-flex; align-items: center; }
+.file input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+@media (max-width: 480px) { .day { grid-template-columns: 24px 1fr; } .day time { grid-column: 2; } .day > span { grid-column: 2; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Словацкий до B2</h1>
+  <section id="now" aria-live="polite"></section>
+  <section id="stats" aria-label="Статистика"></section>
+  <section id="bars" aria-label="Прогресс по книгам"></section>
+  <div id="filters" role="group" aria-label="Какие дни показать">
+    <button data-f="all">Все дни</button>
+    <button data-f="done">Выучено</button>
+    <button data-f="missed">Пропущено</button>
+    <button data-f="left">Не сделано</button>
+  </div>
+  <section id="list"></section>
+  <footer>
+    <p class="muted">Отметки хранятся только в этом браузере. Чтобы не потерять их или перенести на телефон, скачай копию и загрузи её там.</p>
+    <div>
+      <button id="save">Скачать копию</button>
+      <label class="file">Загрузить копию<input id="load" type="file" accept=".json,application/json"></label>
+    </div>
+  </footer>
+</main>
+<script src="days.js"></script>
+<script>
+// DAYS: {d: дата, b: книга, n: урок или 0, t: название, s: что делать, p: страниц}
+console.assert(DAYS.length === 120 && new Set(DAYS.map(x => x.d)).size === 120, 'в расписании должно быть 120 разных дней');
+const KEY = 'slovak-tracker', $ = id => document.getElementById(id);
+const KNOWN = new Set(DAYS.map(x => x.d));
+const clean = list => new Set(list.filter(d => KNOWN.has(d)));
+let filter = 'all', done;
+const read = () => { try { return clean(JSON.parse(localStorage.getItem(KEY)) || []); } catch { return new Set(); } };
+const write = () => {
+  try { localStorage.setItem(KEY, JSON.stringify([...done].sort())); }
+  catch { alert('Браузер не дал сохранить отметку. Проверь, что это не режим инкогнито.'); }
+};
+const pad = n => String(n).padStart(2, '0');
+const today = () => { const n = new Date(); return `${n.getFullYear()}-${pad(n.getMonth() + 1)}-${pad(n.getDate())}`; };
+const nice = (d, o) => new Date(d + 'T12:00').toLocaleDateString('ru', o);
+const missed = x => x.d < today() && !done.has(x.d);
+
+function stats() {
+  const ok = DAYS.filter(x => done.has(x.d));
+  const left = new Set(DAYS.filter(x => x.n && !done.has(x.d)).map(x => x.b + x.n));
+  const all = new Set(DAYS.filter(x => x.n).map(x => x.b + x.n));
+  // серия: подряд отмеченные дни до сегодня; неотмеченное сегодня серию не рвёт
+  const past = DAYS.filter(x => x.d <= today()).reverse();
+  if (past[0]?.d === today() && !done.has(past[0].d)) past.shift();
+  const gap = past.findIndex(x => !done.has(x.d));
+  return { days: ok.length, pages: ok.reduce((a, x) => a + x.p, 0), missed: DAYS.filter(missed).length,
+    lessons: all.size - left.size + 2, // уроки 1 и 2 книги A1 пройдены до старта
+    streak: gap < 0 ? past.length : gap };
+}
+
+function render() {
+  const t = today(), s = stats();
+  const cur = DAYS.find(x => x.d === t) || DAYS.find(x => !done.has(x.d)) || DAYS.at(-1);
+  const isDone = done.has(cur.d);
+  $('now').innerHTML = `<p>${cur.d === t ? 'Сегодня' : 'Ближайшее несделанное'}, ${nice(cur.d, { day: 'numeric', month: 'long' })}</p>
+    <h2>${cur.b}: ${cur.t}</h2><p>${cur.s}</p>
+    <button data-d="${cur.d}">${isDone ? 'Сделано. Снять отметку' : 'Отметить как сделанное'}</button>`;
+  $('stats').innerHTML = [[`${s.days} / ${DAYS.length}`, 'дней сделано'], [`${s.lessons} / 40`, 'уроков пройдено'],
+    [s.pages, 'страниц пройдено'], [s.missed, 'дней пропущено'], [s.streak, 'дней подряд']]
+    .map(([n, l]) => `<div><b>${n}</b><span class="muted">${l}</span></div>`).join('');
+  const books = [...new Set(DAYS.map(x => x.b))];
+  $('bars').innerHTML = books.map(b => {
+    const a = DAYS.filter(x => x.b === b), k = a.filter(x => done.has(x.d)).length;
+    return `<div class="bar"><span>${b}</span><i style="--w:${k / a.length * 100}%"></i><span>${k} / ${a.length}</span></div>`;
+  }).join('');
+  for (const f of $('filters').children) f.setAttribute('aria-pressed', f.dataset.f === filter);
+  const show = { all: () => true, done: x => done.has(x.d), missed, left: x => !done.has(x.d) }[filter];
+  $('list').innerHTML = books.map(b => {
+    const a = DAYS.filter(x => x.b === b && show(x));
+    return a.length ? `<h2>${b}</h2>` + a.map(x => `<label class="day ${done.has(x.d) ? 'done' : missed(x) ? 'missed' : ''} ${x.d === t ? 'today' : ''}">
+      <input type="checkbox" data-d="${x.d}" ${done.has(x.d) ? 'checked' : ''}>
+      <time datetime="${x.d}">${nice(x.d, { day: 'numeric', month: 'short', weekday: 'short' })}</time>
+      <span><strong>${x.t}</strong>${missed(x) ? ' <em>пропущено</em>' : ''}<small>${x.s}</small></span></label>`).join('') : '';
+  }).join('') || '<p class="muted" style="margin-top:24px">Здесь пока пусто.</p>';
+}
+
+function toggle(d) {
+  done = read(); // вдруг отметки изменили в другой вкладке
+  done.has(d) ? done.delete(d) : done.add(d);
+  write(); render();
+}
+$('now').onclick = e => { if (e.target.dataset.d) { toggle(e.target.dataset.d); $('now').querySelector('button').focus(); } };
+$('list').onchange = e => { const d = e.target.dataset.d; toggle(d); $('list').querySelector(`[data-d="${d}"]`)?.focus(); };
+$('filters').onclick = e => { if (e.target.dataset.f) { filter = e.target.dataset.f; render(); } };
+$('save').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify([...done].sort())], { type: 'application/json' }));
+  a.download = `slovak-${today()}.json`; a.click(); URL.revokeObjectURL(a.href);
+};
+$('load').onchange = async e => {
+  try {
+    const list = JSON.parse(await e.target.files[0].text());
+    if (!Array.isArray(list)) throw 0;
+    done = new Set([...read(), ...clean(list)]); write(); render(); // объединяем, ничего не стираем
+  } catch { alert('Это не похоже на копию отметок.'); }
+  e.target.value = '';
+};
+addEventListener('storage', () => { done = read(); render(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { done = read(); render(); } });
+done = read(); render();
+</script>
+</body>
+</html>
